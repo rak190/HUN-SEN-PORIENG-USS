@@ -86,6 +86,7 @@ const MENU_ITEMS: MenuItem[] = [
     children: [
       { id: 'parents', label: 'Parents', khmerLabel: 'មាតាបិតា', href: '/parents', icon: Phone, roles: ['teacher'] },
       { id: 'reports', label: 'Monthly Reports', khmerLabel: 'របាយការណ៍', href: '/reports', icon: BarChart3, roles: ['teacher'], badge: 'បញ្ជូន' },
+      { id: 'sec', label: 'SEC Class Statistics', khmerLabel: 'តារាង SEC', href: '/homeroom/sec', icon: FileSpreadsheet, roles: ['teacher'] },
       { id: 'documents', label: 'Documents', khmerLabel: 'ឯកសារ', href: '/documents', icon: FolderOpen, roles: ['teacher'] },
       { id: 'giep', label: 'GIEP Evidence', khmerLabel: 'ឯកសារគម្រោង', href: '/giep', icon: Camera, roles: ['teacher'] },
     ]
