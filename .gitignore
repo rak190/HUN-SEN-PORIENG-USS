@@ -62,3 +62,5 @@ docker/
 
 supabase/.temp/
 supabase/.branches/
+# Playwright CLI output (may contain credentials)
+.playwright-cli/

@@ -275,6 +275,9 @@ export async function parseMasterExcel(file: File): Promise<ParseResult> {
                     detectedSubjectsMap.set(mappedKey, val);
                     const existingIdx = subjectCols.findIndex(s => s.key === mappedKey);
                     if (existingIdx !== -1) {
+                        // The official template repeats manual subject headings before its totals.
+                        // A lower header row must not replace a rightmost total with a manual metric.
+                        if (subjectCols[existingIdx].startCol >= c) continue;
                         subjectCols.splice(existingIdx, 1);
                     }
                     if (!subjectCols.find(s => s.startCol === c)) {
@@ -293,7 +296,7 @@ export async function parseMasterExcel(file: File): Promise<ParseResult> {
               if (!row || row.length === 0) continue;
               
               const firstCell = row[0]?.toString().trim() || '';
-              if (firstCell.includes('បញ្ឈប់បញ្ជីត្រឹមចំនួន') || firstCell.includes('សរុប')) {
+              if (row.some(cell => String(cell ?? '').includes('បញ្ឈប់បញ្ជីត្រឹមចំនួន')) || firstCell.includes('សរុប')) {
                  break;
               }
 

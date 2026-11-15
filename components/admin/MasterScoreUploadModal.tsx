@@ -69,45 +69,18 @@ export function MasterScoreUploadModal({ isOpen, onClose, selectedPeriod, academ
     }
   };
 
-  const processGoogleSheetUrl = async (url: string): Promise<File | null> => {
-    try {
-      let exportUrl = url.trim();
-
-      // Case 1: Published to web URL (e.g. /d/e/2PACX-.../pub or pub?output=csv)
-      if (url.includes('/d/e/')) {
-        if (!exportUrl.includes('output=')) {
-          exportUrl = exportUrl.includes('?') ? `${exportUrl}&output=csv` : `${exportUrl}?output=csv`;
-        }
-        const response = await fetch(exportUrl);
-        if (!response.ok) {
-          throw new Error("មិនអាចទាញយកទិន្នន័យពីតំណភ្ជាប់ Google Sheet នេះបានទេ។");
-        }
-        const blob = await response.blob();
-        return new File([blob], 'GoogleSheet_Export.csv', { type: 'text/csv' });
-      }
-
-      // Case 2: Regular Google Sheet URL (e.g. /d/1ABC.../edit)
-      const match = url.match(/\/d\/(.*?)\//);
-      if (!match || !match[1]) {
-        throw new Error("តំណភ្ជាប់មិនត្រឹមត្រូវ (Invalid Google Sheet URL)");
-      }
-      const sheetId = match[1];
-      exportUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=xlsx`;
-      
-      const response = await fetch(exportUrl);
-      if (!response.ok) {
-        setIsPermissionError(true);
-        throw new Error("ឯកសារ Google Sheet ជាប់សោរ (Private/Restricted)។ សូមកំណត់សិទ្ធិជា 'Anyone with the link' (Public) រួចព្យាយាមម្តងទៀត។");
-      }
-      
-      const blob = await response.blob();
-      return new File([blob], 'GoogleSheet_Export.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    } catch (err: any) {
-      if (err.message.includes('Public') || err.message.includes('Private')) {
-        setIsPermissionError(true);
-      }
-      throw new Error(err.message || "មិនអាចភ្ជាប់ទៅកាន់ Google Sheet បានទេ");
+  const processGoogleSheetUrl = async (url: string): Promise<File> => {
+    let parsed:URL;
+    try { parsed=new URL(url.trim()); } catch { throw new Error('តំណ Google Sheets មិនត្រឹមត្រូវ។'); }
+    const match=/^\/spreadsheets\/d\/([A-Za-z0-9_-]{10,200})(?:\/|$)/.exec(parsed.pathname);
+    if(parsed.protocol!=='https:'||parsed.hostname!=='docs.google.com'||!match)throw new Error('សូមប្រើតំណ Google Sheets ធម្មតា ឬអាប់ឡូត Excel ដោយផ្ទាល់។');
+    const response=await fetch('/api/admin/master-scores/google-workbook?'+new URLSearchParams({fileId:match[1],academicYearId}),{cache:'no-store'});
+    if(!response.ok){
+      setIsPermissionError(response.status===403);
+      const body=await response.json();
+      throw new Error(body.error || 'មិនអាចទាញយកឯកសារឯកជនបានទេ។');
     }
+    return new File([await response.blob()],'GoogleSheet_Export.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   };
 
   const processFile = async () => {
@@ -321,7 +294,7 @@ export function MasterScoreUploadModal({ isOpen, onClose, selectedPeriod, academ
           <div className="space-y-3">
             <label className="text-sm font-black text-slate-700">តំណភ្ជាប់ Google Sheet (ឬអាប់ឡូតឯកសារ Excel)</label>
             <p className="text-xs text-slate-500 font-medium leading-relaxed">
-              សូមប្រាកដថា Google Sheet របស់អ្នកត្រូវបានកំណត់ Share ជា <strong>"Anyone with the link"</strong> រួចចម្លងតំណភ្ជាប់មកដាក់ទីនេះ។ ប្រព័ន្ធនឹងទាញយក ផ្ទៀងផ្ទាត់ឈ្មោះសិស្ស និងពិនិត្យពិន្ទុអតិបរមាតាមស្តង់ដារ MoEYS មុនពេលរក្សាទុក។
+              បិទភ្ជាប់តំណឯកសារប្រឡងដែលប្រព័ន្ធបានបង្កើតតាមគណនី Google របស់សាលា។ ឯកសាររក្សាសិទ្ធិឯកជន។ ប្រព័ន្ធនឹងផ្ទៀងផ្ទាត់សិស្ស និងពិន្ទុមុនពេលរក្សាទុក។
             </p>
             
             <input
@@ -393,20 +366,20 @@ export function MasterScoreUploadModal({ isOpen, onClose, selectedPeriod, academ
             {isPermissionError && (
               <div className="p-5 bg-blue-50/80 border border-blue-200 rounded-2xl text-xs space-y-3">
                 <p className="font-extrabold text-blue-900 flex items-center gap-1.5">
-                  💡 របៀបបើកសិទ្ធិ Google Sheet ឱ្យប្រព័ន្ធអាចទាញយកបាន (៣ ជំហានងាយៗ):
+                  ការអានឯកសារដោយរក្សាសិទ្ធិឯកជន:
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-semibold text-slate-700">
                   <div className="bg-white p-3 rounded-xl border border-blue-100 shadow-2xs">
-                    <span className="font-black text-[#155EEF]">១. ចុចប៊ូតុង Share</span>
-                    <p className="text-[11px] text-slate-500 mt-1">នៅខាងលើស្តាំនៃ Google Sheets ចុចប៊ូតុង "Share" ពណ៌ខៀវ</p>
+                    <span className="font-black text-[#155EEF]">១. ប្រើគណនីសាលា</span>
+                    <p className="text-[11px] text-slate-500 mt-1">ចូល Google Drive តាមគណនីសាលាដែលបានភ្ជាប់ OAuth។</p>
                   </div>
                   <div className="bg-white p-3 rounded-xl border border-blue-100 shadow-2xs">
-                    <span className="font-black text-[#155EEF]">២. ប្តូរទៅ Anyone with link</span>
-                    <p className="text-[11px] text-slate-500 mt-1">ត្រង់ General access ដូរពី "Restricted" ទៅ "Anyone with the link"</p>
+                    <span className="font-black text-[#155EEF]">២. រក្សាសិទ្ធិឯកជន</span>
+                    <p className="text-[11px] text-slate-500 mt-1">ចែករំលែកតែជាមួយបុគ្គលិកដែលមានសិទ្ធិ។ មិនចាំបាច់បើកជាសាធារណៈទេ។</p>
                   </div>
                   <div className="bg-white p-3 rounded-xl border border-blue-100 shadow-2xs">
-                    <span className="font-black text-[#155EEF]">៣. ចម្លងតំណភ្ជាប់</span>
-                    <p className="text-[11px] text-slate-500 mt-1">ចុច "Copy link" រួចយកមកបិទភ្ជាប់ (Paste) ក្នុងប្រព័ន្ធម្តងទៀត</p>
+                    <span className="font-black text-[#155EEF]">៣. ប្រើតំណ ឬ Excel</span>
+                    <p className="text-[11px] text-slate-500 mt-1">ប្រើតំណឯកសារដែលប្រព័ន្ធបានបង្កើត ឬទាញយក Excel ហើយអាប់ឡូតដោយផ្ទាល់។</p>
                   </div>
                 </div>
               </div>

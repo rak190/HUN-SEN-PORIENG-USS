@@ -696,6 +696,7 @@ export default function MasterScoresPage() {
       />
 
       <MonthlyExamSheetModal
+        academicYearId={activeYearId || undefined}
         isOpen={isMonthlyExamSheetModalOpen}
         onClose={() => setIsMonthlyExamSheetModalOpen(false)}
         selectedPeriod={selectedPeriod}

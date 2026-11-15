@@ -5,7 +5,7 @@ import { Printer, Download, FileText, CheckCircle2, AlertCircle, Loader2, X, Tag
 import Modal from '@/components/ui/Modal';
 import { createClient } from '@/lib/supabase/client';
 import { ACADEMIC_PERIODS } from '@/lib/academic-periods';
-import { EXAM_TABS_CONFIG } from '@/lib/monthly-sheet-generator';
+import { EXAM_ROOM_PRINT_TABS_CONFIG as EXAM_TABS_CONFIG } from '@/lib/monthly-exam-config';
 
 interface ExamRoomPrintModalProps {
   isOpen: boolean;

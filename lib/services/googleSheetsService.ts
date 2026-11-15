@@ -1,101 +1,119 @@
-import { google } from 'googleapis';
-import { SheetDataMap } from '../monthly-sheet-generator';
+﻿import { Readable } from "node:stream";
+import ExcelJS from "exceljs";
+import { examDriveClient, assertPrivateDriveFile } from "./googleExamDrive";
+import {
+  generateMonthlyExamWorkbook,
+  MONTHLY_EXAM_REFERENCE,
+  type ExamClass,
+  type ExamStudent,
+} from "../monthly-sheet-generator";
+import { compareExamWorkbooks } from "../excel/monthly-exam-comparison";
 
+/** New private native Google Sheet, converted from exactly the same workbook as offline export. */
 export async function createLiveExamGoogleSheet(options: {
   examMonth: string;
   academicYearName: string;
-  sheetsData: SheetDataMap;
+  academicYearId:string;
+  schoolId: string;
+  students: ExamStudent[];
+  classes: ExamClass[];
 }) {
-  const serviceAccountEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  let privateKey = process.env.GOOGLE_PRIVATE_KEY;
-  const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+  const { workbook } = generateMonthlyExamWorkbook(
+    options.students,
+    options.classes,
+    options.examMonth,
+    options.academicYearName,
+  );
+  return uploadNativeExamWorkbook(workbook, {
+    schoolId: options.schoolId,
+    academicYearId:options.academicYearId,
+    name: `បញ្ជីឈ្មោះសិស្សប្រឡង${options.examMonth} ឆ្នាំសិក្សា ${options.academicYearName}`,
+  });
+}
 
-  if (!serviceAccountEmail || !privateKey) {
-    throw new Error('Google Workspace API credentials are not configured in environment variables.');
+export class ExamTemplateConversionError extends Error {
+  constructor(readonly mismatches: string[]) {
+    super(
+      "ការបម្លែង Google Sheets មិនត្រូវគ្នានឹងគំរូដើម។ សូមប្រើ Excel ហើយឱ្យអ្នកគ្រប់គ្រងពិនិត្យការបម្លែង។",
+    );
   }
+}
 
-  // Handle escaped newlines in private key
-  privateKey = privateKey.replace(/\\n/g, '\n');
-
-  const auth = new google.auth.GoogleAuth({
-    credentials: {
-      client_email: serviceAccountEmail,
-      private_key: privateKey,
-    },
-    scopes: ['https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/spreadsheets'],
-  });
-
-  const drive = google.drive({ version: 'v3', auth });
-  const sheets = google.sheets({ version: 'v4', auth });
-
-  const fileName = `បញ្ជីឈ្មោះសិស្សប្រឡងប្រចាំខែ ${options.examMonth} ឆ្នាំសិក្សា ${options.academicYearName} - វិទ្យាល័យ ហ៊ុន សែន ពោធិ៍រៀង`;
-
-  // 1. Create file in drive
-  const file = await drive.files.create({
-    requestBody: {
-      name: fileName,
-      mimeType: 'application/vnd.google-apps.spreadsheet',
-      parents: folderId ? [folderId] : undefined,
-    },
-    fields: 'id',
-  });
-
-  const spreadsheetId = file.data.id!;
-
-  // 2. Set Permissions
-  await drive.permissions.create({
-    fileId: spreadsheetId,
-    requestBody: {
-      role: 'writer',
-      type: 'anyone',
-    },
-  });
-
-  // 3. Batch Update Tabs and Data
-  const spreadsheet = await sheets.spreadsheets.get({ spreadsheetId });
-  const defaultSheetId = spreadsheet.data.sheets![0].properties!.sheetId;
-
-  const tabNames = Object.keys(options.sheetsData);
-  const requests: any[] = [];
-  
-  // Add sheets
-  tabNames.forEach((name, idx) => {
-    if (idx === 0) {
-      requests.push({
-        updateSheetProperties: {
-          properties: { sheetId: defaultSheetId, title: name },
-          fields: 'title',
-        }
-      });
-    } else {
-      requests.push({
-        addSheet: { properties: { title: name } }
-      });
+/** Internal server operation shared with the synthetic live verification gate; not a Server Action. */
+export async function uploadNativeExamWorkbook(
+  workbook: ExcelJS.Workbook,
+  options: { schoolId: string; name: string; academicYearId:string; syntheticOnly?:boolean },
+) {
+  const { drive, config } = await examDriveClient(options.schoolId);
+  const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+  let spreadsheetId: string | undefined;
+  try {
+    const file = await drive.files.create({
+      supportsAllDrives: true,
+      requestBody: {
+        name: options.name,
+        mimeType: "application/vnd.google-apps.spreadsheet",
+        parents: config.folderId ? [config.folderId] : undefined,
+        appProperties: {
+          sourceTemplate: MONTHLY_EXAM_REFERENCE.sha256,
+          schoolId: options.schoolId,
+          academicYearId:options.academicYearId,
+          syntheticOnly:options.syntheticOnly?'true':'false',
+        },
+      },
+      media: {
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        body: Readable.from(bytes),
+      },
+      fields: "id,webViewLink,mimeType",
+    });
+    spreadsheetId = file.data.id || undefined;
+    if (
+      !spreadsheetId ||
+      file.data.mimeType !== "application/vnd.google-apps.spreadsheet" ||
+      !file.data.webViewLink
+    )
+      throw new Error("Google Drive មិនបានបញ្ជាក់ឯកសារដែលបានបង្កើតទេ។");
+    await assertPrivateDriveFile(drive, spreadsheetId);
+    // Verify the native conversion by exporting it back. Formula text/merges alone cannot prove fidelity.
+    const converted = await drive.files.export(
+      {
+        fileId: spreadsheetId,
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+      { responseType: "arraybuffer" },
+    );
+    const readback = new ExcelJS.Workbook();
+    await readback.xlsx.load(converted.data as ExcelJS.Buffer);
+    const comparison = compareExamWorkbooks(workbook, readback);
+    if (!comparison.passed)
+      throw new ExamTemplateConversionError(comparison.errors.slice(0, 100));
+    return {
+      spreadsheetId,
+      url: file.data.webViewLink,
+      verified: true as const,
+    };
+  } catch (error) {
+    if (spreadsheetId) {
+      try {
+        await drive.files.update({
+          fileId: spreadsheetId,
+          supportsAllDrives: true,
+          requestBody: { trashed: true },
+        });
+      } catch {
+        throw new Error(
+          "ការផ្ទៀងផ្ទាត់ឯកសារបរាជ័យ។ មិនអាចផ្លាស់ទីឯកសារថ្មីទៅធុងសំរាមបានទេ។ សូមអ្នកគ្រប់គ្រងពិនិត្យ Google Drive។",
+        );
+      }
     }
-  });
-
-  // Execute add sheets
-  await sheets.spreadsheets.batchUpdate({
-    spreadsheetId,
-    requestBody: { requests },
-  });
-
-  // Write data using valueBatchUpdate
-  const valueData = tabNames.map(name => ({
-    range: `'${name}'!A1`,
-    values: options.sheetsData[name].rows,
-  }));
-
-  await sheets.spreadsheets.values.batchUpdate({
-    spreadsheetId,
-    requestBody: {
-      valueInputOption: 'USER_ENTERED', // evaluates strings like "=SUM(A1:B1)" as formulas
-      data: valueData,
-    },
-  });
-
-  return {
-    spreadsheetId,
-    url: `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
-  };
+    // Do not return Google request configs, credentials, raw student values or token-bearing errors.
+    if (error instanceof Error && /[\u1780-\u17ff]/.test(error.message))
+      throw error;
+    throw new Error(
+      "មិនអាចបង្កើត Google Sheets បានទេ។ សូមពិនិត្យ OAuth, សិទ្ធិថត និងសេវា Google Drive។",
+    );
+  }
 }
