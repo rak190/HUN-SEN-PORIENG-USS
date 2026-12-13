@@ -72,7 +72,7 @@ const withPWA = withPWAInit({
 
 const nextConfig: NextConfig = {
   experimental: {
-    agentUpgrade: 'latest',
+    agentUpgrade: 'security',
     optimizePackageImports: ['lucide-react'],
   },
   async rewrites() {
